@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { login, logout, procesarRetorno, getTokens, decodificarJwt, limpiarSesion } from './auth.js';
 import * as api from './api.js';
+import StreamingPanel from './StreamingPanel.jsx';
 
 export default function App() {
   const [tokens, setTokens] = useState(getTokens());
   const [error, setError] = useState(null);
   const [errorApi, setErrorApi] = useState(null);
+  const [vista, setVista] = useState('solicitudes');
   
   // Estados para Solicitante
   const [misSolicitudes, setMisSolicitudes] = useState([]);
@@ -141,6 +143,33 @@ export default function App() {
       {errorApi && <p style={{ color: '#ff6b6b' }}>{errorApi}</p>}
       <hr style={{ margin: '1rem 0' }} />
 
+      <nav style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
+        <button
+          onClick={() => setVista('solicitudes')}
+          style={{
+            background: vista === 'solicitudes' ? '#2f5bea' : '#1f2433',
+            color: '#fff', border: '1px solid #2e3448', padding: '0.5rem 1rem',
+            borderRadius: '4px', cursor: 'pointer',
+          }}
+        >
+          Solicitudes
+        </button>
+        <button
+          onClick={() => setVista('streaming')}
+          style={{
+            background: vista === 'streaming' ? '#2f5bea' : '#1f2433',
+            color: '#fff', border: '1px solid #2e3448', padding: '0.5rem 1rem',
+            borderRadius: '4px', cursor: 'pointer',
+          }}
+        >
+          Streaming (Kafka)
+        </button>
+      </nav>
+
+      {vista === 'streaming' && <StreamingPanel usuarioId={nombreUsuario} />}
+
+      {vista === 'solicitudes' && (
+        <>
       {/* VISTA DE SOLICITANTE */}
       {esSolicitante && (
         <section style={{ marginBottom: '2rem' }}>
@@ -233,6 +262,8 @@ export default function App() {
             </tbody>
           </table>
         </section>
+      )}
+        </>
       )}
     </main>
   );

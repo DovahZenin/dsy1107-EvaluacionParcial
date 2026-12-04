@@ -1,18 +1,61 @@
 spring:
   application:
     name: notificaciones-service
+
+  # -------------------------------------------------------------------------
+  # RabbitMQ: se mantiene intacto (mismos consumidores y DLQ de la EP4).
+  # -------------------------------------------------------------------------
   rabbitmq:
     host: ${RABBIT_HOST:localhost}
     port: ${RABBIT_PORT:5672}
     username: ${RABBIT_USER:guest}
     password: ${RABBIT_PASS:guest}
-  rabbitmq.listener:
-    # ACK explicito en cada consumer: nadie hace ack automatico.
-    simple:
-      acknowledge-mode: manual
-      prefetch: 10
-      # Un NACK sin requeue va directo a la DLX (no re-entra a la cola).
-      default-requeue-rejected: false
+    listener:
+      # ACK explicito en cada consumer: nadie hace ack automatico.
+      simple:
+        acknowledge-mode: manual
+        prefetch: 10
+        # Un NACK sin requeue va directo a la DLX (no re-entra a la cola).
+        default-requeue-rejected: false
+
+  # -------------------------------------------------------------------------
+  # Kafka: consumidores con ACK por record (el offset se confirma al terminar
+  # el listener), JSON deserializado a EventoSolicitudKafka y 3 hilos por
+  # listener (coincide con las 3 particiones de los topicos).
+  # -------------------------------------------------------------------------
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092,localhost:9093}
+    admin:
+      fail-fast: false
+    producer:
+      # El template solo se usa para publicar en el DLT (DeadLetterPublishingRecoverer).
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: com.duoc.notificaciones.kafka.FlexibleJsonSerializer
+      acks: all
+      properties:
+        max.block.ms: 3000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # ErrorHandlingDeserializer: un payload invalido queda marcado con un header
+      # de error y llega al DefaultErrorHandler (que lo envia al DLT) en vez de
+      # romper el poll y dejar al consumidor en un bucle de reintentos.
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 50
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: com.duoc.notificaciones.kafka
+        spring.json.value.default.type: com.duoc.notificaciones.kafka.EventoSolicitudKafka
+        spring.json.use.type.headers: false
+        session.timeout.ms: 45000
+        heartbeat.interval.ms: 3000
+    listener:
+      ack-mode: record
+      concurrency: 3
+      missing-topics-fatal: false
 
 # ---------------------------------------------------------------------------
 # Mismo bloque unico que admin-rabbit-service y backend: una sola fuente de
@@ -36,3 +79,22 @@ mensajeria:
       routing-key: solicitud.*
       cola: auditoria.solicitudes
       dlq: auditoria.solicitudes.dlq
+
+  # Topologia Kafka (misma en backend, analitica-service y admin-kafka-service).
+  kafka:
+    topic-eventos: solicitudes.eventos
+    topic-analitica: solicitudes.analitica
+    topic-dlt: solicitudes.eventos.DLT
+    particiones: 3
+    replicas: 2
+    min-insync-replicas: 1
+    concurrencia: 3
+    retencion-eventos-ms: 604800000
+    retencion-analitica-ms: 2592000000
+    retencion-dlt-ms: 1209600000
+    grupos:
+      notificaciones: notificaciones-kafka
+      auditoria: auditoria-kafka
+      analitica: analitica-kafka
+      resumen: analitica-resumen-kafka
+      dlt: notificaciones-dlt

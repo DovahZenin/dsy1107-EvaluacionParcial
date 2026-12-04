@@ -61,6 +61,15 @@ public class GlobalExceptionHandler {
                 e.getMessage()));
     }
 
+    @ExceptionHandler(ManagementApiException.class)
+    public ResponseEntity<ApiError> managementCaido(ManagementApiException e) {
+        log.warn("Management API no disponible: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ApiError.de(
+                HttpStatus.SERVICE_UNAVAILABLE.value(),
+                HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase(),
+                e.getMessage()));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> inesperado(Exception e) {
         log.error("Error inesperado", e);

@@ -1,0 +1,73 @@
+%% DSY1107 - Evaluacion Parcial N° 5
+%% Flujo de streaming y analitica con Kafka, en paralelo al flujo RabbitMQ.
+%% Se lee de izquierda a derecha: productores -> topicos -> consumer groups.
+%% El DLT se dibuja aparte para mostrar la politica de errores.
+
+flowchart LR
+    usuario(["Usuario / API Gateway"])
+    front["Frontend React<br/>vista Streaming"]
+
+    subgraph productores["Productores"]
+        backend["backend Spring Boot :8080<br/>SolicitudKafkaPublisher<br/>best-effort, max.block.ms=3000"]
+        analitica["analitica-service :8084<br/>AnaliticaService<br/>POST /api/analitica/simular"]
+    end
+
+    subgraph kafka["Cluster Kafka local - Zookeeper + 2 brokers"]
+        broker1[("kafka-1 :9092<br/>broker id 1")]
+        broker2[("kafka-2 :9093<br/>broker id 2")]
+        eventos[["solicitudes.eventos<br/>3 particiones - RF 2<br/>delete - 7 dias"]]
+        resumen[["solicitudes.analitica<br/>3 particiones - RF 2<br/>compact,delete - 30 dias"]]
+        dlt[["solicitudes.eventos.DLT<br/>1 particion - RF 2<br/>14 dias"]]
+    end
+
+    subgraph grupos["Consumer groups (fan-out)"]
+        notif["notificaciones-service<br/>grupo notificaciones-kafka<br/>concurrency 3"]
+        aud["notificaciones-service<br/>grupo auditoria-kafka<br/>concurrency 3"]
+        agg["analitica-service<br/>grupo analitica-kafka<br/>concurrency 3"]
+        snap["analitica-service<br/>grupo analitica-resumen-kafka"]
+        dltlog["notificaciones-dlt / analitica-dlt<br/>lectura ByteArray<br/>solo log"]
+    end
+
+    subgraph admin["Administracion"]
+        adminkafka["admin-kafka-service :8082<br/>AdminClient<br/>topicos + consumer groups"]
+        ui["kafka-ui :8089<br/>consola web"]
+    end
+
+    usuario --> front
+    usuario --> backend
+    usuario -- "POST /api/analitica/simular" --> analitica
+
+    backend -- "solicitud.creada / evaluada / eliminada" --> eventos
+    analitica -- "snapshot clave=global" --> resumen
+    analitica -- "evento simulado" --> eventos
+
+    eventos --> notif
+    eventos --> aud
+    eventos --> agg
+    resumen --> snap
+    resumen --> agg
+
+    notif -. "fallo tras 3 reintentos<br/>o error no reintentable" .-> dlt
+    agg -. "fallo tras 3 reintentos<br/>o error no reintentable" .-> dlt
+    dlt --> dltlog
+
+    adminkafka -- "crear / listar / modificar / borrar" --> kafka
+    adminkafka -- "lag y offsets" --> grupos
+    ui --> kafka
+
+    front -- "GET /api/analitica/resumen" --> analitica
+    front -- "GET /topicos y /grupos" --> adminkafka
+
+    classDef productor fill:#dbeafe,stroke:#1d4ed8,color:#172554
+    classDef topico fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef consumidor fill:#dcfce7,stroke:#15803d,color:#052e16
+    classDef adminn fill:#f3e8ff,stroke:#7e22ce,color:#3b0764
+    classDef muerto fill:#fee2e2,stroke:#b91c1c,color:#450a0a
+    classDef afuera fill:#f1f5f9,stroke:#64748b,color:#0f172a
+
+    class backend,analitica productor
+    class eventos,resumen topico
+    class notif,aud,agg,snap,broker1,broker2 consumidor
+    class adminkafka,ui adminn
+    class dlt,dltlog muerto
+    class usuario,front afuera

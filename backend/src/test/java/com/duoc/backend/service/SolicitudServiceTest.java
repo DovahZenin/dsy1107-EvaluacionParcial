@@ -1,6 +1,7 @@
 package com.duoc.backend.service;
 
 import com.duoc.backend.eventos.SolicitudEventPublisher;
+import com.duoc.backend.eventos.SolicitudKafkaPublisher;
 import com.duoc.backend.model.Solicitud;
 import com.duoc.backend.repository.SolicitudRepository;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,9 @@ class SolicitudServiceTest {
 
     @Mock
     private SolicitudEventPublisher publisher;
+
+    @Mock
+    private SolicitudKafkaPublisher kafkaPublisher;
 
     @InjectMocks
     private SolicitudService service;

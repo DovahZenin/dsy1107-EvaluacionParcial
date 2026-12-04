@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# Cluster RabbitMQ de 3 nodos para la Evaluacion Parcial N°5 (DSY1107).
+#
+# Los 3 nodos comparten cookie Erlang y se unen a rabbit@rabbitmq-1. El nodo 1
+# conserva el container_name "dsy1107-rabbitmq" y los puertos 5672/15672 para
+# que los scripts existentes (conectar-rabbit-local.sh) sigan funcionando.
+#
+# Uso:
+#   docker compose -f docker-compose.rabbitmq-cluster.yml up -d
+#   docker exec dsy1107-rabbitmq rabbitmqctl cluster_status
+#   http://localhost:15672  (guest / guest, igual que docker-compose.yml)
+#
+# Para el modo de 1 nodo se mantiene docker-compose.yml.
+# ---------------------------------------------------------------------------
+x-rabbitmq-common: &rabbitmq-common
+  image: rabbitmq:3.13-management
+  environment: &rabbitmq-env
+    RABBITMQ_ERLANG_COOKIE: dsy1107-cluster-cookie
+    RABBITMQ_DEFAULT_USER: guest
+    RABBITMQ_DEFAULT_PASS: guest
+  entrypoint: ["/bin/bash", "/usr/local/bin/cluster-entrypoint.sh"]
+  volumes:
+    - ./scripts/rabbitmq-cluster-entrypoint.sh:/usr/local/bin/cluster-entrypoint.sh:ro
+  healthcheck:
+    test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
+    interval: 15s
+    timeout: 10s
+    retries: 10
+    start_period: 40s
+
+services:
+  rabbitmq-1:
+    <<: *rabbitmq-common
+    container_name: dsy1107-rabbitmq
+    hostname: rabbitmq-1
+    environment:
+      <<: *rabbitmq-env
+      RABBITMQ_NODENAME: rabbit@rabbitmq-1
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - ./scripts/rabbitmq-cluster-entrypoint.sh:/usr/local/bin/cluster-entrypoint.sh:ro
+      - rabbitmq1_data:/var/lib/rabbitmq
+
+  rabbitmq-2:
+    <<: *rabbitmq-common
+    container_name: dsy1107-rabbitmq-2
+    hostname: rabbitmq-2
+    environment:
+      <<: *rabbitmq-env
+      RABBITMQ_NODENAME: rabbit@rabbitmq-2
+    ports:
+      - "5673:5672"
+      - "15673:15672"
+    depends_on:
+      rabbitmq-1:
+        condition: service_healthy
+    volumes:
+      - ./scripts/rabbitmq-cluster-entrypoint.sh:/usr/local/bin/cluster-entrypoint.sh:ro
+      - rabbitmq2_data:/var/lib/rabbitmq
+
+  rabbitmq-3:
+    <<: *rabbitmq-common
+    container_name: dsy1107-rabbitmq-3
+    hostname: rabbitmq-3
+    environment:
+      <<: *rabbitmq-env
+      RABBITMQ_NODENAME: rabbit@rabbitmq-3
+    ports:
+      - "5674:5672"
+      - "15674:15672"
+    depends_on:
+      rabbitmq-2:
+        condition: service_healthy
+    volumes:
+      - ./scripts/rabbitmq-cluster-entrypoint.sh:/usr/local/bin/cluster-entrypoint.sh:ro
+      - rabbitmq3_data:/var/lib/rabbitmq
+
+volumes:
+  rabbitmq1_data:
+  rabbitmq2_data:
+  rabbitmq3_data:

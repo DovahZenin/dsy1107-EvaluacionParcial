@@ -20,6 +20,11 @@ public class MensajeriaProperties {
     private int reintentos = 3;
     private Map<String, Ruta> solicitudes = new LinkedHashMap<>();
 
+    /** Management API de RabbitMQ: se usa solo para listar bindings. */
+    private String managementUrl = "http://localhost:15672";
+    private String managementUser = "guest";
+    private String managementPassword = "guest";
+
     /** Una ruta de mensajeria = un caso de uso: su cola, su dlq y su routing key. */
     public static class Ruta {
         private String routingKey;
@@ -81,6 +86,30 @@ public class MensajeriaProperties {
 
     public void setSolicitudes(Map<String, Ruta> solicitudes) {
         this.solicitudes = solicitudes;
+    }
+
+    public String getManagementUrl() {
+        return managementUrl;
+    }
+
+    public void setManagementUrl(String managementUrl) {
+        this.managementUrl = managementUrl;
+    }
+
+    public String getManagementUser() {
+        return managementUser;
+    }
+
+    public void setManagementUser(String managementUser) {
+        this.managementUser = managementUser;
+    }
+
+    public String getManagementPassword() {
+        return managementPassword;
+    }
+
+    public void setManagementPassword(String managementPassword) {
+        this.managementPassword = managementPassword;
     }
 
     /** Colas que pertenecen al sistema y no se borran por API. */

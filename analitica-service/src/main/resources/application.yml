@@ -1,0 +1,38 @@
+server:
+  port: ${SERVER_PORT:8084}
+
+spring:
+  application:
+    name: analitica-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092,localhost:9093}
+    admin:
+      fail-fast: false
+    listener:
+      ack-mode: record
+      concurrency: 3
+      missing-topics-fatal: false
+
+# ---------------------------------------------------------------------------
+# Topologia Kafka: misma seccion que backend y notificaciones-service.
+# ---------------------------------------------------------------------------
+mensajeria:
+  kafka:
+    topic-eventos: solicitudes.eventos
+    topic-analitica: solicitudes.analitica
+    topic-dlt: solicitudes.eventos.DLT
+    particiones: 3
+    replicas: 2
+    min-insync-replicas: 1
+    concurrencia: 3
+    retencion-eventos-ms: 604800000
+    retencion-analitica-ms: 2592000000
+    retencion-dlt-ms: 1209600000
+    grupos:
+      analitica: analitica-kafka
+      resumen: analitica-resumen-kafka
+      dlt: analitica-dlt
+
+logging:
+  level:
+    com.duoc.analitica: INFO

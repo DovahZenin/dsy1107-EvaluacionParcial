@@ -1,10 +1,13 @@
 package com.duoc.adminrabbit.service;
 
 import com.duoc.adminrabbit.config.MensajeriaProperties;
+import com.duoc.adminrabbit.error.ManagementApiException;
+import com.duoc.adminrabbit.web.dto.BindingView;
 import com.duoc.adminrabbit.web.dto.ColaView;
 import com.duoc.adminrabbit.web.dto.ExchangeView;
 import com.duoc.adminrabbit.web.dto.NuevaColaRequest;
 import com.duoc.adminrabbit.web.dto.NuevaExchangeRequest;
+import com.duoc.adminrabbit.web.dto.NuevoBindingRequest;
 import com.duoc.adminrabbit.web.dto.TipoExchange;
 import com.rabbitmq.client.AMQP;
 import org.slf4j.Logger;
@@ -19,7 +22,10 @@ import org.springframework.amqp.core.HeadersExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -49,6 +55,7 @@ public class RabbitAdminService {
     private final AmqpAdmin amqpAdmin;
     private final RabbitTemplate rabbitTemplate;
     private final MensajeriaProperties props;
+    private final RestClient managementClient;
 
     /** Colas y exchanges creados por API en esta ejecucion (para poder listarlos). */
     private final Map<String, ColaView> colasDinamicas = new LinkedHashMap<>();
@@ -58,6 +65,11 @@ public class RabbitAdminService {
         this.amqpAdmin = amqpAdmin;
         this.rabbitTemplate = rabbitTemplate;
         this.props = props;
+        this.managementClient = RestClient.builder()
+                .baseUrl(props.getManagementUrl())
+                .defaultHeaders(headers -> headers.setBasicAuth(
+                        props.getManagementUser(), props.getManagementPassword()))
+                .build();
     }
 
     // ------------------------------------------------------------------
@@ -136,8 +148,13 @@ public class RabbitAdminService {
             throw new NoSuchElementException("no existe la cola '" + nombre + "'");
         }
         amqpAdmin.deleteQueue(nombre);
+        // La DLQ se crea junto con la cola: se borra tambien para no dejar basura.
+        String dlq = nombre + ".dlq";
+        if (existeCola(dlq)) {
+            amqpAdmin.deleteQueue(dlq);
+        }
         colasDinamicas.remove(nombre);
-        log.info("Cola eliminada: {}", nombre);
+        log.info("Cola eliminada: {} (y su DLQ {})", nombre, dlq);
     }
 
     // ------------------------------------------------------------------
@@ -189,6 +206,106 @@ public class RabbitAdminService {
         amqpAdmin.deleteExchange(nombre);
         exchangesDinamicos.remove(nombre);
         log.info("Exchange eliminado: {}", nombre);
+    }
+
+    // ------------------------------------------------------------------
+    // Bindings
+    // ------------------------------------------------------------------
+
+    /**
+     * Lista los bindings exchange -> cola.
+     *
+     * El protocolo AMQP no tiene un comando para listar bindings: la unica
+     * fuente real es la Management API HTTP. Se consulta /api/bindings y se
+     * descartan los bindings de exchanges internos (amq.*).
+     */
+    public List<BindingView> listarBindings() {
+        try {
+            List<Map<String, Object>> respuesta = managementClient.get()
+                    .uri("/api/bindings")
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<Map<String, Object>>>() {
+                    });
+
+            if (respuesta == null) {
+                return List.of();
+            }
+
+            List<BindingView> bindings = new ArrayList<>();
+            for (Map<String, Object> fila : respuesta) {
+                if (!"queue".equals(String.valueOf(fila.get("destination_type")))) {
+                    continue;
+                }
+                String exchange = String.valueOf(fila.getOrDefault("source", ""));
+                // El exchange por defecto ("") tiene un binding implicito por cola;
+                // no es administrable, asi que no se lista.
+                if (exchange.isBlank()) {
+                    continue;
+                }
+                String cola = String.valueOf(fila.getOrDefault("destination", ""));
+                String routingKey = String.valueOf(fila.getOrDefault("routing_key", ""));
+                String origen = esDelSistema(exchange, cola) ? "sistema" : "dinamica";
+                bindings.add(new BindingView(exchange, cola, routingKey, origen));
+            }
+            bindings.sort((a, b) -> {
+                int porExchange = a.exchange().compareTo(b.exchange());
+                return porExchange != 0 ? porExchange : a.cola().compareTo(b.cola());
+            });
+            return bindings;
+        } catch (RestClientException e) {
+            throw new ManagementApiException(
+                    "no se pudo consultar la Management API en " + props.getManagementUrl()
+                            + ": " + e.getMessage(), e);
+        }
+    }
+
+    public BindingView crearBinding(NuevoBindingRequest request) {
+        String exchange = request.getExchange();
+        String cola = request.getCola();
+        String routingKey = request.getRoutingKey() == null ? "" : request.getRoutingKey();
+
+        verificarQueElExchangeExista(exchange);
+        if (!existeCola(cola)) {
+            throw new NoSuchElementException("no existe la cola '" + cola + "'");
+        }
+
+        try {
+            amqpAdmin.declareBinding(new Binding(
+                    cola, Binding.DestinationType.QUEUE, exchange, routingKey, null));
+        } catch (AmqpException e) {
+            throw new IllegalStateException(
+                    "el broker rechazo el binding " + exchange + " -> " + cola + ": "
+                            + causaDeBroker(e), e);
+        }
+
+        log.info("Binding creado: {} -> {} (routingKey '{}')", exchange, cola, routingKey);
+        return new BindingView(exchange, cola, routingKey,
+                esDelSistema(exchange, cola) ? "sistema" : "dinamica");
+    }
+
+    public void eliminarBinding(String exchange, String cola, String routingKey) {
+        if (!existeExchange(exchange)) {
+            throw new NoSuchElementException("no existe el exchange '" + exchange + "'");
+        }
+        if (!existeCola(cola)) {
+            throw new NoSuchElementException("no existe la cola '" + cola + "'");
+        }
+
+        try {
+            amqpAdmin.removeBinding(new Binding(
+                    cola, Binding.DestinationType.QUEUE, exchange, routingKey, null));
+        } catch (AmqpException e) {
+            throw new IllegalStateException(
+                    "el broker rechazo borrar el binding " + exchange + " -> " + cola + ": "
+                            + causaDeBroker(e), e);
+        }
+
+        log.info("Binding eliminado: {} -> {} (routingKey '{}')", exchange, cola, routingKey);
+    }
+
+    private boolean esDelSistema(String exchange, String cola) {
+        return props.nombresDeExchangesDelSistema().contains(exchange)
+                && props.nombresDeColasDelSistema().contains(cola);
     }
 
     // ------------------------------------------------------------------

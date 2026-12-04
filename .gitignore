@@ -1,9 +1,46 @@
+# ---------------------------------------------------------------------------
+# Terraform: estado, planes y valores sensibles nunca se versionan.
+# ---------------------------------------------------------------------------
 .terraform
 .terraform.lock.hcl
 terraform.tfstate
-terraform.tfstate.backup
+terraform.tfstate.*
 credenciales-lab.env
 terraform/*.tfvars
 terraform/infra-outputs.json
 terraform/tfplan
 terraform/*.bak
+terraform/*.zip
+
+# ---------------------------------------------------------------------------
+# Artefactos de build y dependencias: se regeneran, no son codigo fuente.
+# ---------------------------------------------------------------------------
+**/target/
+**/build/
+**/node_modules/
+node_modules/
+**/dist/
+*.class
+*.jar
+!**/.mvn/wrapper/maven-wrapper.jar
+
+# ---------------------------------------------------------------------------
+# Logs y archivos temporales de ejecucion.
+# ---------------------------------------------------------------------------
+*.log
+logs/
+*.tmp
+*.pid
+
+# ---------------------------------------------------------------------------
+# IDE / sistema operativo.
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---------------------------------------------------------------------------
+# Material de clase y PDFs: no forman parte del entregable de codigo.
+# ---------------------------------------------------------------------------
+Documentos/

@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------------------
+# kafka-ui: consola web para administrar brokers, topicos y consumer groups.
+#
+# Requiere que el cluster de docker-compose.kafka.yml este arriba (usa los
+# listeners internos kafka-1:19092 y kafka-2:19093).
+#
+# Uso:
+#   docker compose -f docker-compose.kafka.yml up -d
+#   docker compose -f docker-compose.kafka-ui.yml up -d
+#   http://localhost:8089
+# ---------------------------------------------------------------------------
+services:
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: dsy1107-kafka-ui
+    ports:
+      - "8089:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: dsy1107-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:19092,kafka-2:19093
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+      DYNAMIC_CONFIG_ENABLED: "true"
+
+networks:
+  default:
+    name: dsy1107-kafka-net
+    external: true

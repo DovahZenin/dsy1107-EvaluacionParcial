@@ -1,0 +1,28 @@
+server:
+  port: ${SERVER_PORT:8082}
+
+spring:
+  application:
+    name: admin-kafka-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092,localhost:9093}
+    admin:
+      fail-fast: false
+
+# ---------------------------------------------------------------------------
+# Valores por defecto para crear topicos desde la API (misma topologia EP5).
+# ---------------------------------------------------------------------------
+mensajeria:
+  kafka:
+    topic-eventos: solicitudes.eventos
+    topic-analitica: solicitudes.analitica
+    topic-dlt: solicitudes.eventos.DLT
+    particiones: 3
+    replicas: 2
+    min-insync-replicas: 1
+    retencion-eventos-ms: 604800000
+
+logging:
+  level:
+    com.duoc.adminkafka: INFO
+    org.apache.kafka: WARN

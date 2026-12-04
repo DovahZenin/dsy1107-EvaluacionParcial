@@ -28,6 +28,11 @@ mensajeria:
   exchange-muerta: solicitudes.dlx          # dead-letter exchange de todo el sistema
   reintentos: 3                             # intentos antes de mandar a la DLQ
 
+  # Management API (solo lectura de bindings, que AMQP no expone).
+  management-url: ${RABBIT_MGMT_URL:http://localhost:15672}
+  management-user: ${RABBIT_MGMT_USER:guest}
+  management-password: ${RABBIT_MGMT_PASS:guest}
+
   solicitudes:
     creada:
       routing-key: solicitud.creada
