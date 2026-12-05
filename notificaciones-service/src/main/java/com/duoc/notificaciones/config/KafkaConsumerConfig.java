@@ -71,7 +71,7 @@ public class KafkaConsumerConfig {
                 MethodArgumentNotValidException.class,
                 ConstraintViolationException.class);
         handler.setRetryListeners((record, excepcion, intento) ->
-                log.warn("[kafka] reintento {} de {}-{} offset {}: {}",
+                log.warn("[kafka] fallo en intento {} de {}-{} offset {}: {}",
                         intento, record.topic(), record.partition(), record.offset(),
                         excepcion.getMessage()));
         return handler;

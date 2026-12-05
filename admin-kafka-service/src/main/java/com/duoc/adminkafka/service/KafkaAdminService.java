@@ -24,6 +24,7 @@ import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.errors.GroupNotEmptyException;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -134,7 +135,32 @@ public class KafkaAdminService {
                 request.getNombre(), request.getParticiones(), request.getReplicas(),
                 request.getCleanupPolicy(), request.getRetencionMs());
 
-        return obtenerTopico(request.getNombre());
+        // La metadata del topico recien creado puede tardar unos milisegundos en
+        // propagarse a todos los brokers. Sin esta espera, el describe inmediato
+        // lanzaba UnknownTopicOrPartitionException y el POST respondia 404
+        // aunque el topico ya existia. Se reintenta el describe por un lapso corto.
+        long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        KafkaAdminException ultimoFallo = null;
+        while (System.nanoTime() < limite) {
+            try {
+                return obtenerTopico(request.getNombre());
+            } catch (KafkaAdminException e) {
+                if (!(e.getCause() instanceof UnknownTopicOrPartitionException)) {
+                    throw e;
+                }
+                ultimoFallo = e;
+                try {
+                    Thread.sleep(100L);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new KafkaAdminException(
+                            "operacion interrumpida: esperar topico " + request.getNombre(), ie);
+                }
+            }
+        }
+        throw ultimoFallo != null
+                ? ultimoFallo
+                : new KafkaAdminException("topico no visible tras crearlo: " + request.getNombre(), null);
     }
 
     public TopicoView actualizarTopico(String nombre, ActualizarTopicoRequest request) {
