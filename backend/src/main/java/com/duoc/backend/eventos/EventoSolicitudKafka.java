@@ -1,5 +1,9 @@
 package com.duoc.backend.eventos;
 
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+
 /**
  * Contrato del evento que viaja por Kafka (JSON).
  *
@@ -7,13 +11,19 @@ package com.duoc.backend.eventos;
  * Rabbit no tenia: eventId (para idempotencia en los consumidores) y version
  * (para evolucionar el contrato sin romper consumidores antiguos).
  *
- * La validacion vive en el constructor compacto: cualquier evento invalido se
- * rechaza en el productor y, si llega corrupto al consumidor, el deserializador
- * lo envia al DLT en lugar de procesarlo a medias.
+ * La validacion declarativa usa Bean Validation (@NotBlank/@NotNull/@Min) y los
+ * consumidores la aplican con @Valid. El constructor compacto se mantiene como
+ * segunda barrera: si alguien construye el record sin pasar por el validador
+ * (o el payload llega corrupto), el evento invalido se rechaza igual y termina
+ * en el DLT en lugar de procesarse a medias.
  */
 public record EventoSolicitudKafka(
+        @NotBlank(message = "eventId obligatorio")
         String eventId,
+        @NotBlank(message = "evento obligatorio")
         String evento,
+        @NotNull(message = "solicitudId obligatorio")
+        @Min(value = 1, message = "solicitudId debe ser >= 1")
         Long solicitudId,
         String tipo,
         String estado,
@@ -21,6 +31,7 @@ public record EventoSolicitudKafka(
         String descripcion,
         String comentarioAprobador,
         String timestamp,
+        @Min(value = 1, message = "version debe ser >= 1")
         int version) {
 
     public static final int VERSION_ACTUAL = 1;

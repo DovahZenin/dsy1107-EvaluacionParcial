@@ -2,12 +2,16 @@ package com.duoc.backend.eventos;
 
 import com.duoc.backend.config.KafkaTopicsProperties;
 import com.duoc.backend.model.Solicitud;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Publica los eventos de dominio en el topico Kafka "solicitudes.eventos".
@@ -28,11 +32,14 @@ public class SolicitudKafkaPublisher {
 
     private final KafkaTemplate<String, EventoSolicitudKafka> kafkaTemplate;
     private final KafkaTopicsProperties props;
+    private final Validator validator;
 
     public SolicitudKafkaPublisher(KafkaTemplate<String, EventoSolicitudKafka> kafkaTemplate,
-                                   KafkaTopicsProperties props) {
+                                   KafkaTopicsProperties props,
+                                   Validator validator) {
         this.kafkaTemplate = kafkaTemplate;
         this.props = props;
+        this.validator = validator;
     }
 
     public void publicarCreada(Solicitud solicitud) {
@@ -51,25 +58,48 @@ public class SolicitudKafkaPublisher {
         EventoSolicitudKafka mensaje = construir(evento, solicitud);
         String clave = String.valueOf(solicitud.getId());
 
+        // Bean Validation tambien en el productor: un evento invalido no se
+        // publica. El constructor compacto sigue siendo la segunda barrera.
+        Set<ConstraintViolation<EventoSolicitudKafka>> violaciones = validator.validate(mensaje);
+        if (!violaciones.isEmpty()) {
+            String detalle = violaciones.stream()
+                    .map(v -> v.getPropertyPath() + ": " + v.getMessage())
+                    .sorted()
+                    .collect(Collectors.joining("; "));
+            log.warn("[kafka] evento {} de la solicitud #{} no se publica: {}",
+                    evento, solicitud.getId(), detalle);
+            return;
+        }
+
         try {
             kafkaTemplate.send(props.getTopicEventos(), clave, mensaje)
                     .whenComplete((resultado, error) -> {
-                        if (error != null) {
-                            log.warn("[kafka] no se pudo publicar {} de la solicitud #{} (broker no disponible): {}",
-                                    evento, solicitud.getId(), error.getMessage());
-                            return;
-                        }
-                        if (resultado != null && resultado.getRecordMetadata() != null) {
-                            log.info("[kafka] evento {} publicado para la solicitud #{} (particion={}, offset={})",
-                                    evento, solicitud.getId(),
-                                    resultado.getRecordMetadata().partition(),
-                                    resultado.getRecordMetadata().offset());
+                        // El callback corre en el hilo del productor: se reabre
+                        // el contexto para que sus logs tambien lleven eventId.
+                        try (ContextoCorrelacion ctx = ContextoCorrelacion.abrir(
+                                mensaje.eventId(), mensaje.eventId(), mensaje.solicitudId(),
+                                props.getTopicEventos(), null, null)) {
+                            if (error != null) {
+                                log.warn("[kafka] no se pudo publicar {} de la solicitud #{} (broker no disponible): {}",
+                                        evento, solicitud.getId(), error.getMessage());
+                                return;
+                            }
+                            if (resultado != null && resultado.getRecordMetadata() != null) {
+                                log.info("[kafka] evento {} publicado para la solicitud #{} (particion={}, offset={})",
+                                        evento, solicitud.getId(),
+                                        resultado.getRecordMetadata().partition(),
+                                        resultado.getRecordMetadata().offset());
+                            }
                         }
                     });
         } catch (RuntimeException e) {
             // Serializacion o productor cerrado: se degrada sin romper el negocio.
-            log.warn("[kafka] envio descartado para {} de la solicitud #{}: {}",
-                    evento, solicitud.getId(), e.getMessage());
+            try (ContextoCorrelacion ctx = ContextoCorrelacion.abrir(
+                    mensaje.eventId(), mensaje.eventId(), mensaje.solicitudId(),
+                    props.getTopicEventos(), null, null)) {
+                log.warn("[kafka] envio descartado para {} de la solicitud #{}: {}",
+                        evento, solicitud.getId(), e.getMessage());
+            }
         }
     }
 

@@ -1,10 +1,14 @@
 package com.duoc.analitica.analitica;
 
+import com.duoc.analitica.kafka.ContextoCorrelacion;
 import com.duoc.analitica.kafka.ResumenAnaliticaKafka;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
 /**
@@ -30,11 +34,18 @@ public class AnaliticaResumenConsumer {
             topics = "${mensajeria.kafka.topic-analitica}",
             groupId = "${mensajeria.kafka.grupos.resumen}",
             containerFactory = "resumenContainerFactory")
-    public void onResumen(ConsumerRecord<String, ResumenAnaliticaKafka> record) {
-        ResumenAnaliticaKafka snapshot = record.value();
-        resumen.aplicarResumen(snapshot);
-        log.info("[analitica][resumen] snapshot clave={} total={} leido de {}-{} offset {}",
-                record.key(), snapshot.totalEventos(), record.topic(),
-                record.partition(), record.offset());
+    public void onResumen(
+            @Valid @Payload ResumenAnaliticaKafka snapshot,
+            @Header(name = KafkaHeaders.RECEIVED_TOPIC) String topico,
+            @Header(name = KafkaHeaders.RECEIVED_PARTITION) int particion,
+            @Header(name = KafkaHeaders.OFFSET) long offset) {
+
+        try (ContextoCorrelacion ctx = ContextoCorrelacion.abrir(
+                snapshot.eventId(), snapshot.eventId(), snapshot.ultimaSolicitudId(),
+                topico, particion, offset)) {
+            resumen.aplicarResumen(snapshot);
+            log.info("[analitica][resumen] snapshot total={} leido de {}-{} offset {}",
+                    snapshot.totalEventos(), topico, particion, offset);
+        }
     }
 }

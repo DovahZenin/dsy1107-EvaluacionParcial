@@ -34,7 +34,9 @@ solicitud caen en la misma partición y se procesan en orden.
   crear, evaluar o eliminar una solicitud. Publica en modo *best-effort*: si
   Kafka no está disponible, registra un `WARN` y la operación HTTP continúa. El
   productor tiene `max.block.ms=3000`, `request.timeout.ms=5000` y
-  `delivery.timeout.ms=10000` para no colgar el request.
+  `delivery.timeout.ms=10000` para no colgar el request. La configuración
+  avanzada es `acks=all`, idempotencia, `retries=3`, `linger.ms=5`,
+  `compression.type=snappy` y `batch.size=16384`.
 - **analitica-service** (`AnaliticaService`): publica el snapshot agregado en
   `solicitudes.analitica` con clave `global`, y expone `POST /api/analitica/simular`
   para inyectar un evento de prueba en `solicitudes.eventos` sin depender del
@@ -63,9 +65,10 @@ Ambos servicios consumidores configuran `DefaultErrorHandler`:
 
 1. **Reintentos**: `ExponentialBackOffWithMaxRetries(3)` con intervalos de
    1 s, 2 s y 4 s.
-2. **No reintentables**: `IllegalArgumentException`, `NoReintentableException`
-   y `SerializationException` van directo al DLT (no tiene sentido reintentar un
-   payload inválido).
+2. **No reintentables**: `IllegalArgumentException`, `NoReintentableException`,
+   `SerializationException`, `DeserializationException`,
+   `MethodArgumentNotValidException` y `ConstraintViolationException` van directo
+   al DLT (no tiene sentido reintentar un payload inválido).
 3. **DLT**: `DeadLetterPublishingRecoverer` publica en
    `solicitudes.eventos.DLT` y agrega las cabeceras `kafka_dlt-*` (tópico,
    partición, offset y excepción originales).
@@ -73,9 +76,24 @@ Ambos servicios consumidores configuran `DefaultErrorHandler`:
    `DltLogConsumer` lee el tópico muerto con `ByteArrayDeserializer` para poder
    loguear incluso un payload que no sea JSON, sin entrar en un bucle de fallos.
 
-La validación del contrato vive en el constructor compacto de
-`EventoSolicitudKafka`: si falta `eventId`, `evento` o `solicitudId`, Jackson no
-puede construir el record y el mensaje termina en el DLT.
+La validación es doble. **Bean Validation** declara las reglas en el DTO
+(`@NotBlank` en `eventId`/`evento`, `@NotNull` y `@Min(1)` en `solicitudId`,
+`@Min(1)` en `version`), el productor valida antes de publicar y cada
+`@KafkaListener` recibe
+el payload con `@Valid`. Para que `@Valid` se aplique de verdad,
+`KafkaValidacionConfig` implementa `KafkaListenerConfigurer` y registra el
+`Validator` de Spring Boot en el `KafkaListenerEndpointRegistrar`; sin ese
+registro Spring Kafka no valida el payload. El constructor compacto de
+`EventoSolicitudKafka` se mantiene como segunda barrera: si falta un campo
+obligatorio, Jackson no puede construir el record y el mensaje termina en el DLT.
+
+**Observabilidad**: los consumidores abren un contexto MDC por evento con
+`correlationId`/`eventId`, `solicitudId`, tópico, partición y offset; el patrón
+de log (`application.yml`/`application.properties`) imprime esos valores en cada
+línea. El productor reabre el contexto dentro del callback asíncrono para que el
+log del `send` también quede correlacionado. El `DltLogConsumer` usa la clave del
+mensaje (o `topico-partition-offset`) como correlation ID cuando el payload no se
+pudo deserializar.
 
 Los consumidores envuelven el `JsonDeserializer` en un `ErrorHandlingDeserializer`
 (programático en `analitica-service`, por propiedades en
@@ -125,13 +143,12 @@ curl -X POST http://localhost:8082/topicos \
 ## 6. Puesta en marcha local
 
 ```bash
-# 1) Cluster Kafka: Zookeeper + 2 brokers (puertos 9092 y 9093)
-docker compose -f docker-compose.kafka.yml up -d
+# 1) Toda la infraestructura EP5 en un solo comando (Kafka + Kafka UI + Rabbit):
+#    Zookeeper + 2 brokers (9092/9093), UI en http://localhost:8089 y
+#    cluster RabbitMQ de 3 nodos (15672)
+docker compose -f docker-compose.ep5.yml up -d
 
-# 2) Kafka UI en http://localhost:8089
-docker compose -f docker-compose.kafka-ui.yml up -d
-
-# 3) Microservicios
+# 2) Microservicios
 cd analitica-service && ./mvnw spring-boot:run      # 8084
 cd admin-kafka-service && ./mvnw spring-boot:run    # 8082
 cd backend && ./mvnw spring-boot:run                # 8080 (productor)
@@ -152,7 +169,7 @@ completo avanza.
 | Módulo | Prueba | Qué demuestra |
 |:-------|:-------|:--------------|
 | backend | `SolicitudKafkaPublisherTest` | El publicador arma el evento y tolera Kafka caído. |
-| notificaciones-service | `KafkaFanOutIntegrationTest` (`@EmbeddedKafka`) | Un evento alimenta a la vez a notificaciones y auditoría; un payload inválido llega al DLT con sus bytes originales. |
+| notificaciones-service | `KafkaFanOutIntegrationTest` (`@EmbeddedKafka`) | Un evento alimenta a la vez a notificaciones y auditoría; un payload no-JSON y un DTO que viola Bean Validation llegan al DLT. |
 | notificaciones-service | `IdempotenciaKafkaTest` | La deduplicación es por (ámbito, eventId). |
 | analitica-service | `AnaliticaServiceTest` | Agregación por tipo/estado, deduplicación y publicación del snapshot. |
 | admin-kafka-service | `TopicosControllerTest` (`@WebMvcTest`) | Validación (400), alta (201 + `Location`) y 404. |
@@ -181,3 +198,7 @@ En Windows con JDK 25, agregar `-Dnet.bytebuddy.experimental=true`.
   operación para la demo).
 - La rúbrica pide Angular; el frontend se mantiene en **React** por decisión
   del equipo (riesgo asumido y aceptado).
+- La Kafka UI se publica en `:8089` porque `:8080` lo usa el backend local; el
+  contenedor sigue escuchando en `8080` internamente.
+- Backend y frontend viven en un monorepo. La separación en dos repositorios no
+  cambia los contratos Kafka y se deja fuera del alcance de esta entrega.

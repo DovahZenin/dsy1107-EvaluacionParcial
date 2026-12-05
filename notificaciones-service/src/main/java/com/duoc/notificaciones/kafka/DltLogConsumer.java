@@ -40,9 +40,15 @@ public class DltLogConsumer {
         String payload = record.value() == null
                 ? "null"
                 : new String(record.value(), StandardCharsets.UTF_8);
+        String correlacion = record.key() != null
+                ? record.key()
+                : topicoOriginal + "-" + particionOriginal + "-" + offsetOriginal;
 
-        log.error("[kafka][DLT] mensaje no entregado: topico={} particion={} offset={} clave={} error={}: {} payload={}",
-                topicoOriginal, particionOriginal, offsetOriginal, record.key(),
-                excepcion, mensajeError, payload);
+        try (ContextoCorrelacion ctx = ContextoCorrelacion.abrir(
+                correlacion, correlacion, null, topicoOriginal, particionOriginal, offsetOriginal)) {
+            log.error("[kafka][DLT] mensaje no entregado: topico={} particion={} offset={} clave={} error={}: {} payload={}",
+                    topicoOriginal, particionOriginal, offsetOriginal, record.key(),
+                    excepcion, mensajeError, payload);
+        }
     }
 }

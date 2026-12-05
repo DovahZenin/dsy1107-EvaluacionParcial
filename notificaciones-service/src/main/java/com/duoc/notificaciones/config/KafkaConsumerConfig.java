@@ -1,6 +1,7 @@
 package com.duoc.notificaciones.config;
 
 import com.duoc.notificaciones.model.NoReintentableException;
+import jakarta.validation.ConstraintViolationException;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
@@ -21,6 +22,7 @@ import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
 import org.springframework.kafka.support.serializer.DeserializationException;
+import org.springframework.messaging.handler.annotation.support.MethodArgumentNotValidException;
 import org.springframework.util.backoff.FixedBackOff;
 
 import java.util.HashMap;
@@ -64,7 +66,10 @@ public class KafkaConsumerConfig {
                 IllegalArgumentException.class,
                 NoReintentableException.class,
                 SerializationException.class,
-                DeserializationException.class);
+                DeserializationException.class,
+                // @Valid sobre el payload: un DTO invalido va directo al DLT.
+                MethodArgumentNotValidException.class,
+                ConstraintViolationException.class);
         handler.setRetryListeners((record, excepcion, intento) ->
                 log.warn("[kafka] reintento {} de {}-{} offset {}: {}",
                         intento, record.topic(), record.partition(), record.offset(),

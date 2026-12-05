@@ -2,6 +2,8 @@ package com.duoc.backend.eventos;
 
 import com.duoc.backend.config.KafkaTopicsProperties;
 import com.duoc.backend.model.Solicitud;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import org.apache.kafka.common.KafkaException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -27,6 +29,8 @@ class SolicitudKafkaPublisherTest {
 
     private final KafkaTopicsProperties props = new KafkaTopicsProperties();
 
+    private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
     @Test
     void publicarCreadaEnviaEventoConLaSolicitudComoClave() {
         CompletableFuture<SendResult<String, EventoSolicitudKafka>> futuro = new CompletableFuture<>();
@@ -38,7 +42,7 @@ class SolicitudKafkaPublisherTest {
         solicitud.setUsuarioId("usuario-1");
         solicitud.setTipo(Solicitud.TipoSolicitud.VACACIONES);
 
-        new SolicitudKafkaPublisher(template, props).publicarCreada(solicitud);
+        new SolicitudKafkaPublisher(template, props, validator).publicarCreada(solicitud);
 
         ArgumentCaptor<EventoSolicitudKafka> captor = ArgumentCaptor.forClass(EventoSolicitudKafka.class);
         verify(template).send(eq("solicitudes.eventos"), eq("42"), captor.capture());
@@ -59,7 +63,7 @@ class SolicitudKafkaPublisherTest {
         Solicitud solicitud = new Solicitud();
         solicitud.setId(7L);
 
-        SolicitudKafkaPublisher publisher = new SolicitudKafkaPublisher(template, props);
+        SolicitudKafkaPublisher publisher = new SolicitudKafkaPublisher(template, props, validator);
 
         assertDoesNotThrow(() -> publisher.publicarCreada(solicitud));
     }

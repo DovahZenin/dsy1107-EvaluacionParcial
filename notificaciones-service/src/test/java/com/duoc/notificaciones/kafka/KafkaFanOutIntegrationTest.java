@@ -96,6 +96,57 @@ class KafkaFanOutIntegrationTest {
     }
 
     /**
+     * Un DTO que pasa el constructor pero viola Bean Validation (solicitudId
+     * menor que 1) es rechazado por @Valid en el listener y va directo al DLT
+     * sin agotar los reintentos.
+     */
+    @Test
+    void dtoInvalidoTerminaEnElDlt() throws Exception {
+        String json = """
+                {"eventId":"evt-dto-invalido-1",
+                 "evento":"solicitud.creada",
+                 "solicitudId":0,
+                 "tipo":"VACACIONES",
+                 "estado":"PENDIENTE",
+                 "usuarioId":"dto-invalido-marker",
+                 "descripcion":"solicitudId invalido",
+                 "comentarioAprobador":null,
+                 "timestamp":"2026-01-01T00:00:00Z",
+                 "version":1}
+                """;
+
+        Properties props = new Properties();
+        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString());
+        props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(props)) {
+            producer.send(new ProducerRecord<>("test.eventos", "0", json))
+                    .get(10, TimeUnit.SECONDS);
+        }
+
+        Map<String, Object> consumerProps = Map.of(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString(),
+                ConsumerConfig.GROUP_ID_CONFIG, "test-dlt-validacion",
+                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+
+        try (Consumer<String, String> consumer =
+                     new DefaultKafkaConsumerFactory<String, String>(consumerProps).createConsumer()) {
+            consumer.subscribe(List.of("test.eventos.DLT"));
+
+            await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+                ConsumerRecords<String, String> records = consumer.poll(Duration.ofSeconds(1));
+                assertThat(records.records("test.eventos.DLT"))
+                        .extracting(ConsumerRecord::value)
+                        .anyMatch(valor -> valor.contains("dto-invalido-marker"));
+            });
+        }
+    }
+
+    /**
      * Un payload que no es JSON falla en el deserializador. Con
      * ErrorHandlingDeserializer el contenedor no se queda reintentando el poll:
      * el DefaultErrorHandler lo publica en el DLT y el mensaje original se

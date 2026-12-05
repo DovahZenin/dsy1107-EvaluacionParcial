@@ -1,10 +1,14 @@
 package com.duoc.analitica.analitica;
 
+import com.duoc.analitica.kafka.ContextoCorrelacion;
 import com.duoc.analitica.kafka.EventoSolicitudKafka;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
 /**
@@ -29,10 +33,18 @@ public class AnaliticaEventoConsumer {
             topics = "${mensajeria.kafka.topic-eventos}",
             groupId = "${mensajeria.kafka.grupos.analitica}",
             containerFactory = "eventosContainerFactory")
-    public void onEvento(ConsumerRecord<String, EventoSolicitudKafka> record) {
-        EventoSolicitudKafka evento = record.value();
-        log.debug("[analitica] recibido {} de {}-{} offset {}",
-                evento.evento(), record.topic(), record.partition(), record.offset());
-        analiticaService.procesar(evento);
+    public void onEvento(
+            @Valid @Payload EventoSolicitudKafka evento,
+            @Header(name = KafkaHeaders.RECEIVED_TOPIC) String topico,
+            @Header(name = KafkaHeaders.RECEIVED_PARTITION) int particion,
+            @Header(name = KafkaHeaders.OFFSET) long offset) {
+
+        try (ContextoCorrelacion ctx = ContextoCorrelacion.abrir(
+                evento.eventId(), evento.eventId(), evento.solicitudId(),
+                topico, particion, offset)) {
+            log.debug("[analitica] recibido {} de {}-{} offset {}",
+                    evento.evento(), topico, particion, offset);
+            analiticaService.procesar(evento);
+        }
     }
 }

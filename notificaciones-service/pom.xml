@@ -32,6 +32,12 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
 
+        <!-- Bean Validation: @Valid sobre el payload de los @KafkaListener. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
         <!-- Streaming: consumidores @KafkaListener + DLT -->
         <dependency>
             <groupId>org.springframework.kafka</groupId>

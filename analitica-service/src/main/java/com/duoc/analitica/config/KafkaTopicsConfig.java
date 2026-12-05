@@ -45,6 +45,8 @@ public class KafkaTopicsConfig {
         props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 10_000);
         props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "snappy");
         props.put(ProducerConfig.LINGER_MS_CONFIG, 5);
+        // Batch de 16 KB: agrupa eventos y reduce round-trips al broker.
+        props.put(ProducerConfig.BATCH_SIZE_CONFIG, 16_384);
         return new DefaultKafkaProducerFactory<>(props);
     }
 

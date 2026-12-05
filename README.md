@@ -55,9 +55,9 @@ npm run dev          # http://localhost:5173
 Backend local + infraestructura (requiere Docker):
 
 ```bash
-# 1) Infraestructura: Kafka (Zookeeper + 2 brokers + UI) y RabbitMQ en cluster
-docker compose -f docker-compose.kafka.yml up -d
-docker compose -f docker-compose.rabbitmq-cluster.yml up -d
+# 1) Infraestructura completa EP5: Kafka (Zookeeper + 2 brokers + UI) y
+#    RabbitMQ en cluster, en un solo comando (usa include de Compose v2)
+docker compose -f docker-compose.ep5.yml up -d
 
 # 2) PostgreSQL local (el RDS de AWS es privado y no es alcanzable desde el equipo)
 docker run -d --name dsy1107-postgres -p 5432:5432 \
@@ -202,20 +202,33 @@ backend :8080 ──► solicitudes.eventos ──┬─► notificaciones-kafka
                                                             analitica-resumen-kafka
 ```
 
-- **Cluster local**: `docker-compose.kafka.yml` levanta Zookeeper + 2 brokers
-  (puertos 9092 y 9093). `docker-compose.kafka-ui.yml` agrega la consola web en
-  <http://localhost:8089>. Ver el diagrama en `arquitectura-kafka.mmd`.
+- **Cluster local**: `docker-compose.ep5.yml` levanta en un solo comando el
+  cluster Kafka (Zookeeper + 2 brokers en 9092/9093), la consola web en
+  <http://localhost:8089> y el cluster RabbitMQ. Por separado siguen disponibles
+  `docker-compose.kafka.yml` y `docker-compose.kafka-ui.yml`. Ver el diagrama en
+  `arquitectura-kafka.mmd`.
 - **Tópicos**: `solicitudes.eventos` (3 particiones, RF 2, `delete`, 7 días),
   `solicitudes.analitica` (3 particiones, RF 2, `compact,delete`, 30 días) y
   `solicitudes.eventos.DLT` (1 partición, RF 2, 14 días).
+- **Configuración de productores**: `acks=all`, idempotencia, `retries=3`,
+  `linger.ms=5`, `compression.type=snappy` y `batch.size=16384`. Los
+  consumidores usan `group.id` explícito, `auto-offset-reset=earliest`, ACK por
+  record, `concurrency: 3` y `ErrorHandlingDeserializer` envolviendo al
+  `JsonDeserializer`.
 - **Consumidores**: grupos `notificaciones-kafka`, `auditoria-kafka`,
   `analitica-kafka`, `analitica-resumen-kafka`, `notificaciones-dlt` y
   `analitica-dlt`, con `concurrency: 3` para repartir las particiones.
-- **Errores**: 3 reintentos con backoff exponencial (1 s, 2 s, 4 s); los errores
-  no reintentables (`IllegalArgumentException`, `NoReintentableException`,
-  `SerializationException`, `DeserializationException`) van directo al DLT, que
-  se loguea con bytes crudos. Los consumidores usan `ErrorHandlingDeserializer`,
-  así que un payload que no es JSON no deja el `poll()` en bucle.
+- **Errores**: los DTO se validan con Bean Validation (`@NotBlank`, `@NotNull`,
+  `@Min`) y el listener aplica `@Valid`; además hay 3 reintentos con backoff
+  exponencial (1 s, 2 s, 4 s). Los errores no reintentables
+  (`IllegalArgumentException`, `NoReintentableException`,
+  `SerializationException`, `DeserializationException`,
+  `MethodArgumentNotValidException`, `ConstraintViolationException`) van directo
+  al DLT, que se loguea con bytes crudos. Así, un payload que no es JSON o un
+  DTO inválido no deja el `poll()` en bucle.
+- **Observabilidad**: los logs usan MDC con `correlationId`/`eventId`,
+  `solicitudId`, tópico, partición y offset, de modo que el mismo evento se
+  puede seguir desde el backend hasta cada consumidor.
 - **RabbitMQ en clúster**: `docker compose -f docker-compose.rabbitmq-cluster.yml up -d`
   levanta 3 nodos unidos (UI en <http://localhost:15672>, `guest`/`guest`) y
   conserva el nombre `dsy1107-rabbitmq` para el nodo 1.
@@ -230,9 +243,8 @@ backend :8080 ──► solicitudes.eventos ──┬─► notificaciones-kafka
   eventos recientes, los tópicos y el lag de los grupos.
 
 ```bash
-# Levantar Kafka y la consola
-docker compose -f docker-compose.kafka.yml up -d
-docker compose -f docker-compose.kafka-ui.yml up -d
+# Levantar toda la infraestructura EP5 (Kafka + Kafka UI + RabbitMQ cluster)
+docker compose -f docker-compose.ep5.yml up -d
 
 # Verificar topología, grupos y flujo end-to-end
 ./scripts/verificar-kafka.sh
@@ -271,23 +283,50 @@ variables de GitHub.
   la IP de la task. Pruebas automatizadas (`AudienceValidatorTest`,
   `SolicitudControllerSecurityTest`) lo demuestran.
 - **Kafka — configuración de clientes**: productores y consumidores con
-  `bootstrap-servers`, serializadores JSON tipados, `group.id` y
-  `auto-offset-reset` en `KafkaPublicacionConfig` y `KafkaConsumerConfig`.
+  `bootstrap-servers`, serializadores JSON tipados, `group.id`,
+  `auto-offset-reset`, `acks=all`, idempotencia, `retries=3`, `linger.ms=5`,
+  `compression.type=snappy` y `batch.size=16384` en `KafkaPublicacionConfig`,
+  `KafkaTopicsConfig` y `KafkaConsumerConfig`.
 - **Kafka — tópicos y DTOs**: dos tópicos de dominio más el DLT, con
   `EventoSolicitudKafka` y `ResumenAnaliticaKafka` compartidos entre servicios.
 - **Kafka — administración**: `admin-kafka-service` crea, lista, modifica y borra
   tópicos (`particiones`, `replicas`, `retention.ms`, `cleanup.policy`) y
   gestiona consumer groups (lag, borrado, reinicio de offsets).
-- **Kafka — tolerancia a fallos**: validación del contrato en el record,
-  reintentos con backoff, DLT con cabeceras `kafka_dlt-*` y log de mensajes
-  muertos; consumer groups independientes para fan-out y `concurrency: 3`.
-- **Docker Compose**: `docker-compose.kafka.yml` (Zookeeper + 2 brokers),
-  `docker-compose.kafka-ui.yml` (Kafka UI) y `docker-compose.rabbitmq-cluster.yml`
-  (3 nodos RabbitMQ), además del `docker-compose.yml` original.
+- **Kafka — tolerancia a fallos**: Bean Validation en los DTO (`@NotBlank`,
+  `@NotNull`, `@Min`) aplicada con `@Valid` en los `@KafkaListener` y en el
+  productor, reintentos con backoff, DLT con cabeceras `kafka_dlt-*` y log de
+  mensajes muertos, y logs con MDC/correlation ID. Consumer groups
+  independientes para fan-out y `concurrency: 3`.
+- **Docker Compose**: `docker-compose.ep5.yml` levanta toda la infraestructura
+  con `include` de `docker-compose.kafka.yml` (Zookeeper + 2 brokers),
+  `docker-compose.kafka-ui.yml` (Kafka UI en `:8089`) y
+  `docker-compose.rabbitmq-cluster.yml` (3 nodos RabbitMQ). El
+  `docker-compose.yml` original queda para el modo Rabbit de 1 nodo.
 - **RabbitMQ — administración completa**: `admin-rabbit-service` expone CRUD de
   colas, exchanges y **bindings** (`GET/POST/DELETE /bindings`), incluyendo la
   consulta de bindings vía Management API.
 - **Higiene del repositorio**: `.gitignore` excluye `target/`, `node_modules/`,
   `dist/`, `*.class`, `*.log`, planes de Terraform y material de clase; los
   artefactos que estaban versionados se retiraron del índice de Git.
+
+## Decisiones y desviaciones conscientes
+
+Estas decisiones se mantienen por alcance y costo, y quedan documentadas para
+que la evaluación distinga una omisión de una decisión:
+
+- **Frontend React en lugar de Angular.** La rúbrica pide un proyecto modular en
+  Angular; este repositorio conserva el frontend **React (Vite)** ya probado con
+  OIDC + PKCE, guards y la vista Streaming. Migrarlo a Angular es un proyecto
+  aparte y no cambia la arquitectura de mensajería evaluada en EP5.
+- **Kafka UI en `:8089` y no en `:8080`.** El puerto `8080` lo ocupa el backend
+  local; el contenedor de Kafka UI sí escucha en `8080` internamente y se publica
+  como `8089` para no chocar. En una máquina sin backend local se puede cambiar
+  el mapeo a `8080:8080`.
+- **Monorepo en lugar de dos repositorios.** Backend y frontend viven en
+  `github.com/DovahZenin/dsy1107-EvaluacionParcial`; la separación en dos repos
+  no aporta a la demo y complicaría mantener los contratos DTO de Kafka
+  sincronizados entre servicios.
+- **Infraestructura local en tres compose + un cuarto que los incluye.** Se
+  mantienen los archivos originales para poder levantarlos por separado y se
+  agrega `docker-compose.ep5.yml` como entrada única.
 

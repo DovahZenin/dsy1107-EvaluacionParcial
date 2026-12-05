@@ -36,6 +36,9 @@ spring:
         max.block.ms: 3000
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
+        linger.ms: 5
+        compression.type: snappy
+        batch.size: 16384
     consumer:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # ErrorHandlingDeserializer: un payload invalido queda marcado con un header
@@ -98,3 +101,12 @@ mensajeria:
       analitica: analitica-kafka
       resumen: analitica-resumen-kafka
       dlt: notificaciones-dlt
+
+# ---------------------------------------------------------------------------
+# Logs con correlation ID (MDC): el eventId viaja en el mensaje y se imprime
+# en todos los servicios, de modo que un mismo evento se puede seguir desde
+# el backend hasta notificaciones/auditoria.
+# ---------------------------------------------------------------------------
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [corr=%X{correlationId:-}] [evento=%X{eventId:-}] [solicitud=%X{solicitudId:-}] [topico=%X{topico:-}] [part=%X{particion:-}] [offset=%X{offset:-}] [%logger{36}] - %msg%n"

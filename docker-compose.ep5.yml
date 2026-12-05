@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------------------
+# Infraestructura completa de la Evaluacion Parcial N° 5 en un solo comando:
+#
+#   docker compose -f docker-compose.ep5.yml up -d
+#
+# Incluye los tres compose del proyecto:
+#   - docker-compose.kafka.yml          Zookeeper + 2 brokers (9092/9093)
+#   - docker-compose.kafka-ui.yml       Consola web de Kafka (http://localhost:8089)
+#   - docker-compose.rabbitmq-cluster.yml  Cluster RabbitMQ de 3 nodos (15672)
+#
+# `include` es la forma soportada por Compose v2 para componer varios archivos
+# sin duplicar servicios. El `docker-compose.yml` de la raiz (Rabbit de 1 nodo)
+# NO se incluye a proposito: su contenedor usa el mismo nombre y puertos que el
+# nodo 1 del cluster.
+#
+# Apagar todo:
+#   docker compose -f docker-compose.ep5.yml down
+# ---------------------------------------------------------------------------
+include:
+  - docker-compose.kafka.yml
+  - docker-compose.kafka-ui.yml
+  - docker-compose.rabbitmq-cluster.yml

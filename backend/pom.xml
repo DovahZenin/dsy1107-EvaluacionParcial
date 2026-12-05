@@ -28,6 +28,13 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- Bean Validation: anotaciones en los DTO de Kafka (los consumidores
+             las aplican con @Valid y el productor valida antes de publicar). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
         <!-- Base de Datos (JPA y PostgreSQL) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

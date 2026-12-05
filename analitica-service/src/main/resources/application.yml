@@ -36,3 +36,5 @@ mensajeria:
 logging:
   level:
     com.duoc.analitica: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [corr=%X{correlationId:-}] [evento=%X{eventId:-}] [solicitud=%X{solicitudId:-}] [topico=%X{topico:-}] [part=%X{particion:-}] [offset=%X{offset:-}] [%logger{36}] - %msg%n"

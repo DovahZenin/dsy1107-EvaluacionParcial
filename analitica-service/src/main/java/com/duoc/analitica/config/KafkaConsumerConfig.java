@@ -2,6 +2,7 @@ package com.duoc.analitica.config;
 
 import com.duoc.analitica.kafka.EventoSolicitudKafka;
 import com.duoc.analitica.kafka.ResumenAnaliticaKafka;
+import jakarta.validation.ConstraintViolationException;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
@@ -24,6 +25,7 @@ import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
 import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.messaging.handler.annotation.support.MethodArgumentNotValidException;
 import org.springframework.util.backoff.FixedBackOff;
 
 import java.util.HashMap;
@@ -62,7 +64,10 @@ public class KafkaConsumerConfig {
         handler.addNotRetryableExceptions(
                 IllegalArgumentException.class,
                 SerializationException.class,
-                DeserializationException.class);
+                DeserializationException.class,
+                // @Valid sobre el payload: un DTO invalido va directo al DLT.
+                MethodArgumentNotValidException.class,
+                ConstraintViolationException.class);
         handler.setRetryListeners((record, excepcion, intento) ->
                 log.warn("[kafka][analitica] reintento {} de {}-{} offset {}: {}",
                         intento, record.topic(), record.partition(), record.offset(),

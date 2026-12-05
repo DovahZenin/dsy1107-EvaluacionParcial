@@ -22,6 +22,8 @@ services:
       DYNAMIC_CONFIG_ENABLED: "true"
 
 networks:
+  # Mismo nombre que crea docker-compose.kafka.yml. Se declara como red propia
+  # (no external) para que docker-compose.ep5.yml pueda crearla en un arranque
+  # limpio; si ya existe por haber levantado el cluster antes, Compose la reusa.
   default:
     name: dsy1107-kafka-net
-    external: true
